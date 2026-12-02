@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Plot a serving concurrency sweep from vllm bench serve or genai-perf.
+"""Plot a serving concurrency sweep from `vllm bench serve` result files.
 
 Single sweep (raw result files -> one PNG per metric + <tag>_summary.csv):
 
-  python evaluation/plot_results.py --source vllm       "results/pp2/in6k_out512_n*.json" --tag pp2_in6k_out512
-  python evaluation/plot_results.py --source genai-perf "artifacts/synthetic_n*"          --tag synthetic --gpu-rate-inr 210
+  python evaluation/plot_results.py "results/pp2/in6k_out512_n*.json" --tag pp2_in6k_out512
 
 Compare configs (summary CSVs written by the mode above -> one PNG per metric,
 one line per config):
@@ -18,8 +17,7 @@ one line per config):
   concurrency.
 
 Single mode also prints M --- the highest concurrency whose p95 TPOT still meets
---tpot-target. Pass --overlay with a second glob to draw another tool's sweep of
-the same config on the same axes. All money is in rupees.
+--tpot-target.
 """
 import argparse
 import csv
@@ -27,7 +25,6 @@ import glob
 import json
 import math
 import os
-import re
 
 import matplotlib
 matplotlib.use("Agg")
@@ -40,7 +37,7 @@ def ok(x):
     return isinstance(x, (int, float)) and x == x
 
 
-# --------------------------------------------------------------- readers
+# --------------------------------------------------------------- reader
 def _pick(d, *names):
     for n in names:
         if isinstance(d, dict) and d.get(n) is not None:
@@ -65,94 +62,15 @@ def read_vllm(path):
     }
 
 
-def _stat(metrics, keys, field):
-    """Pull one percentile out of a genai-perf metric block."""
-    for k in keys:
-        blk = metrics.get(k)
-        if isinstance(blk, dict) and blk.get(field) is not None:
-            return blk[field]
-        if isinstance(blk, (int, float)) and field == "avg":
-            return blk
-    return NAN
-
-
-def read_genai_perf(path):
-    """genai-perf artifact dir (or its profile_export_genai_perf.json).
-
-    Metrics are nested {avg,p50,p95,p99} blocks. Some releases report
-    latencies in microseconds and some in milliseconds, so we normalise
-    by the unit string when it is present and fall back to a magnitude
-    check when it is not.
-    """
-    if os.path.isdir(path):
-        cands = sorted(glob.glob(os.path.join(path, "**", "*genai_perf*.json"),
-                                 recursive=True))
-        if not cands:
-            raise FileNotFoundError(f"no genai-perf json under {path}")
-        fpath = cands[0]
-    else:
-        fpath = path
-    d = json.load(open(fpath))
-
-    metrics = d.get("metrics", d)
-    ttft_keys = ["time_to_first_token"]
-    itl_keys = ["inter_token_latency"]
-    e2e_keys = ["request_latency"]
-    thr_keys = ["output_token_throughput"]
-    rps_keys = ["request_throughput"]
-
-    scale = 1.0
-    unit = ""
-    blk = metrics.get("time_to_first_token")
-    if isinstance(blk, dict):
-        unit = str(blk.get("unit", "")).lower()
-    if "us" in unit or "micro" in unit:
-        scale = 1e-3
-    elif "ns" in unit:
-        scale = 1e-6
-    elif not unit:
-        probe = _stat(metrics, ttft_keys, "avg")
-        if probe == probe and probe > 20000:      # implausible in ms
-            scale = 1e-3
-
-    # concurrency: from the run config if present, else from the dir name
-    n = NAN
-    cfg = d.get("input_config", d.get("config", {})) or {}
-    for k in ("concurrency", "concurrency_range"):
-        if isinstance(cfg, dict) and cfg.get(k) is not None:
-            try:
-                n = int(str(cfg[k]).split(",")[0])
-            except ValueError:
-                pass
-    if n != n:
-        m = re.search(r"_n(\d+)", path)
-        if m:
-            n = int(m.group(1))
-
-    return {
-        "n": n,
-        "ttft_med": _stat(metrics, ttft_keys, "p50") * scale,
-        "ttft_p95": _stat(metrics, ttft_keys, "p95") * scale,
-        "tpot_med": _stat(metrics, itl_keys, "p50") * scale,
-        "tpot_p95": _stat(metrics, itl_keys, "p95") * scale,
-        "e2el_med": _stat(metrics, e2e_keys, "p50") * scale,
-        "e2el_p95": _stat(metrics, e2e_keys, "p95") * scale,
-        "out_tps": _stat(metrics, thr_keys, "avg"),
-        "total_tps": NAN,                         # genai-perf has no input-token rate
-        "req_ps": _stat(metrics, rps_keys, "avg"),
-    }
-
-
-READERS = {"vllm": read_vllm, "genai-perf": read_genai_perf}
 FIELDS = ["n", "ttft_med", "ttft_p95", "tpot_med", "tpot_p95", "e2el_med",
           "e2el_p95", "out_tps", "total_tps", "req_ps"]
 
 
-def load(pattern, source):
+def load(pattern):
     paths = sorted(glob.glob(pattern))
     if not paths:
         raise SystemExit(f"nothing matched: {pattern}")
-    rows = [READERS[source](p) for p in paths]
+    rows = [read_vllm(p) for p in paths]
     rows.sort(key=lambda r: r["n"])
     return rows
 
@@ -163,24 +81,13 @@ def read_summary(path):
     with open(path, newline="") as f:
         for raw in csv.DictReader(f):
             r = {}
-            for k in FIELDS + ["cost_per_1m_inr", "l_over_m_inr"]:
+            for k in FIELDS:
                 try:
                     r[k] = float(raw.get(k, "nan"))
                 except ValueError:
                     r[k] = NAN
             rows.append(r)
     rows.sort(key=lambda r: r["n"])
-    return rows
-
-
-def add_cost(rows, rate):
-    for r in rows:
-        r["cost_per_1m_inr"] = (
-            rate / (r["out_tps"] * 3600) * 1e6
-            if rate and ok(r["out_tps"]) and r["out_tps"] > 0
-            else NAN
-        )
-        r["l_over_m_inr"] = rate / r["n"] if rate and r["n"] else NAN
     return rows
 
 
@@ -230,13 +137,8 @@ plt.rcParams.update({
 # --------------------------------------------------------------- main
 ap = argparse.ArgumentParser(
     description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("pattern", nargs="?",
-                help="glob of result files (vllm) or artifact dirs (genai-perf)")
-ap.add_argument("--source", choices=list(READERS), default="vllm")
+ap.add_argument("pattern", nargs="?", help="glob of vllm bench serve result files")
 ap.add_argument("--label", help="legend name for the single sweep (default: --tag)")
-ap.add_argument("--overlay", metavar="PATTERN",
-                help="second sweep to draw on the same axes")
-ap.add_argument("--overlay-source", choices=list(READERS), default="genai-perf")
 ap.add_argument("--compare", nargs="+", metavar="CSV",
                 help="summary CSVs of several configs (path, glob, or label=path)")
 ap.add_argument("--baseline", nargs="+", metavar="LABEL",
@@ -248,8 +150,6 @@ ap.add_argument("--logy", action="store_true",
                      "once requests queue)")
 ap.add_argument("--tpot-target", type=float, default=50.0,
                 help="p95 TPOT target in ms; sets M and the line on the plot")
-ap.add_argument("--gpu-rate-inr", type=float, default=0.0,
-                help="GPU cost in rupees per hour")
 args = ap.parse_args()
 
 if bool(args.pattern) == bool(args.compare):
@@ -259,15 +159,8 @@ if args.baseline and not args.compare:
 
 if args.compare:
     series = compare_series(args.compare)
-    if args.gpu_rate_inr:
-        series = [(l, add_cost(rows, args.gpu_rate_inr)) for l, rows in series]
 else:
-    series = [(args.label or args.tag,
-               add_cost(load(args.pattern, args.source), args.gpu_rate_inr))]
-    if args.overlay:
-        series[0] = (f"{series[0][0]} ({args.source})", series[0][1])
-        series.append((f"{args.label or args.tag} ({args.overlay_source})",
-                       add_cost(load(args.overlay, args.overlay_source), args.gpu_rate_inr)))
+    series = [(args.label or args.tag, load(args.pattern))]
 if len(series) > len(PALETTE):
     raise SystemExit(f"{len(series)} series but only {len(PALETTE)} distinguishable "
                      "colors; split the comparison into groups")
@@ -355,9 +248,6 @@ latency_plot("e2el", "End-to-end request latency", "e2el_med", "e2el_p95", 1e-3,
 value_plot("throughput_total", "Total token throughput (input + output)", "total_tps", "tok/s")
 value_plot("throughput_output", "Output token throughput", "out_tps", "tok/s")
 value_plot("throughput_requests", "Request throughput", "req_ps", "requests/s")
-if args.gpu_rate_inr:
-    value_plot("cost", f"Cost per 1M output tokens (Rs {args.gpu_rate_inr:g}/hr)",
-               "cost_per_1m_inr", "rupees")
 
 # Throughput vs latency: each point is one concurrency level. Up-and-left is
 # better, so a config whose curve sits above another's wins at equal latency.
@@ -440,8 +330,6 @@ else:
 
     hdr = (f"{'N':>4}  {'p95 TTFT':>9}  {'p95 TPOT':>9}  {'p95 E2E':>9}  "
            f"{'out tok/s':>9}  {'tot tok/s':>9}  {'req/s':>7}")
-    if args.gpu_rate_inr:
-        hdr += f"  {'L/M (Rs)':>9}  {'Rs/1M out':>10}"
     hdr += "  meets"
     print(hdr)
     print("-" * len(hdr))
@@ -449,8 +337,6 @@ else:
         met = "yes" if (ok(r["tpot_p95"]) and r["tpot_p95"] <= args.tpot_target) else "NO"
         line = (f"{r['n']:>4}  {r['ttft_p95']:>9.0f}  {r['tpot_p95']:>9.1f}  {r['e2el_p95']:>9.0f}  "
                 f"{r['out_tps']:>9.1f}  {r['total_tps']:>9.1f}  {r['req_ps']:>7.3f}")
-        if args.gpu_rate_inr:
-            line += f"  {r['l_over_m_inr']:>9.2f}  {r['cost_per_1m_inr']:>10.2f}"
         line += f"  {met:>5}"
         print(line)
     print(f"\n(latencies in ms; 'meets' = p95 TPOT <= {args.tpot_target:g} ms)")
@@ -462,19 +348,8 @@ else:
         print(f"M = {b['n']} concurrent users at p95 TPOT <= {args.tpot_target:g} ms")
         print(f"  output throughput : {b['out_tps']:.1f} tok/s")
         print(f"  p95 TTFT          : {b['ttft_p95']:.0f} ms")
-        if args.gpu_rate_inr:
-            print(f"  L/M               : Rs {b['l_over_m_inr']:.3f} per user-hour")
-            print(f"  cost / 1M out tok : Rs {b['cost_per_1m_inr']:.2f}")
     else:
         print(f"no concurrency level met p95 TPOT <= {args.tpot_target:g} ms")
-
-    # cheapest point regardless of the target, for the cost/latency trade-off
-    if args.gpu_rate_inr:
-        valid = [r for r in rows if ok(r["cost_per_1m_inr"])]
-        if valid:
-            c = min(valid, key=lambda r: r["cost_per_1m_inr"])
-            print(f"\ncheapest point ignoring the target: N = {c['n']}, "
-                  f"Rs {c['cost_per_1m_inr']:.2f} / 1M out tok, p95 TPOT {c['tpot_p95']:.1f} ms")
 
 print("\nwrote:")
 for p in written:
