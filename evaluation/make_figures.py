@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Draw the report's figures from the raw results, as vector PDFs.
+"""Draw the evaluation figures from the raw results.
 
   .venv-bench/bin/python evaluation/make_figures.py <out_dir>
 
-Writes throughput.pdf, speedup.pdf, ttft.pdf, progression.pdf and gpu_clocks.pdf.
+Writes throughput, speedup, ttft, progression and gpu_clocks, each as .pdf (for LaTeX)
+and .png (for docs/design.md).
 """
 import csv
 import json
@@ -39,6 +40,12 @@ plt.rcParams.update({
 })
 
 
+def save(fig, out, name):
+    fig.savefig(os.path.join(out, name + ".pdf"))
+    fig.savefig(os.path.join(out, name + ".png"), dpi=200)
+    plt.close(fig)
+
+
 def value(config, test, n, key):
     path = os.path.join(ROOT, "results", config, f"{test}_n{n}.json")
     d = json.load(open(path))
@@ -67,7 +74,7 @@ def throughput(out):
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.0))
     fig.tight_layout(rect=(0, 0, 1, 0.84))
-    fig.savefig(os.path.join(out, "throughput.pdf"))
+    save(fig, out, "throughput")
 
 
 def speedup(out):
@@ -91,7 +98,7 @@ def speedup(out):
     ax.set_ylim(0.8, 1.42)
     ax.legend(loc="upper left", frameon=False)
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "speedup.pdf"))
+    save(fig, out, "speedup")
 
 
 def ttft(out):
@@ -106,7 +113,7 @@ def ttft(out):
     ax.set_ylabel("median time to first token (s)")
     ax.legend(loc="upper left", frameon=False)
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "ttft.pdf"))
+    save(fig, out, "ttft")
 
 
 def progression(out):
@@ -130,7 +137,7 @@ def progression(out):
     ax.set_ylim(0.9, 1.42)
     ax.legend(loc="upper left", frameon=False)
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "progression.pdf"))
+    save(fig, out, "progression")
 
 
 def gpu_clocks(out):
@@ -154,7 +161,7 @@ def gpu_clocks(out):
     ax.set_ylim(0, 2600)
     ax.legend(loc="lower right", frameon=False)
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "gpu_clocks.pdf"))
+    save(fig, out, "gpu_clocks")
 
 
 if __name__ == "__main__":
@@ -162,4 +169,4 @@ if __name__ == "__main__":
     os.makedirs(out, exist_ok=True)
     for f in (throughput, speedup, ttft, progression, gpu_clocks):
         f(out)
-        print("wrote", os.path.join(out, f.__name__ + ".pdf"))
+        print("wrote", os.path.join(out, f.__name__ + ".{pdf,png}"))
