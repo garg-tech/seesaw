@@ -43,18 +43,7 @@ so an even PP split leaves GPU0 waiting.
 
 ## 2. Architecture
 
-```mermaid
-flowchart LR
-  C[Client<br/>vllm bench serve, any OpenAI client] -->|HTTP /v1/completions| S
-  subgraph API process
-    S[FastAPI server<br/>tokenise, stream] --> Q[Scheduler<br/>rounds, switch policy]
-  end
-  Q -->|commands| W0
-  Q -->|commands| W1
-  W0[Worker 0, GPU0<br/>RTX A5000] <-->|"NCCL: TP all-reduce,<br/>PP activations, re-shard"| W1[Worker 1, GPU1<br/>RTX PRO 4000, 70 W]
-  W0 -->|tokens| Q
-  W1 -->|tokens| Q
-```
+![Architecture: a client sends HTTP requests to the API process (HTTP server and scheduler), which sends the same commands to one worker process per GPU; the workers exchange data over NCCL and return tokens to the scheduler](figures/architecture.svg)
 
 The two workers receive the same commands in the same order, so every collective lines up.
 One NCCL communicator carries all traffic between the GPUs. The engine is about 1500 lines of
