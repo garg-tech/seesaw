@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the Seesaw engine on the GPU machine, in a tmux session called "engine".
 #
-#   scripts/serve-engine.sh seesaw --split 28     # the configuration in the report
+#   scripts/serve-engine.sh seesaw --split 28     # the measured configuration
 #   scripts/serve-engine.sh tp                    # same engine, TP only (control)
 #   scripts/serve-engine.sh pp --split 26         # same engine, PP only (control)
 #

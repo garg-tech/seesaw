@@ -1,16 +1,13 @@
 # Architecture Decision Records
 
-Project 24, group 25, CS5903 Distributed AI Training: a reimplementation of Seesaw
-(dynamic model re-sharding, [arXiv 2503.06433](https://arxiv.org/abs/2503.06433)) for
-Gemma 4 12B on two heterogeneous GPUs.
+The design decisions behind this reimplementation of Seesaw (dynamic model re-sharding,
+[arXiv 2503.06433](https://arxiv.org/abs/2503.06433)) for Gemma 4 12B on two heterogeneous
+GPUs. For the design as a whole, see [design.md](design.md).
 
 One record per material decision, in the order they were taken. Superseded records are
 kept. All records were written down on 2026-11-15 from the project's working notes and
 commit history; the decision dates are when each choice was made. Commit hashes refer to
 this repository.
-
-**Methodology record (9 October 2026 checkpoint).** Not applicable: work began after mid
-presentation on 9th Oct.
 
 | ID | Decision | Status |
 |---|---|---|
@@ -53,7 +50,7 @@ logged because GPU1 is capped at 70 W.
 
 **Consequences and trade-offs.** Fixed output lengths suit our round-based scheduler
 (ADR-005): a whole batch finishes on the same step. With variable lengths it would leave
-slots idle, so these results do not show that weakness; the report says so. The paper's
+slots idle, so these results do not show that weakness; [design.md](design.md) says so. The paper's
 offline datasets are not reproduced.
 
 **Evidence.** `evaluation/vllm-bench.sh`; raw results in `results/`; `evaluation/make_tables.py`.

@@ -3,7 +3,7 @@
 
   python evaluation/make_tables.py                  # Markdown, all configs, both tests
   python evaluation/make_tables.py --metric ttft    # median time to first token (s)
-  python evaluation/make_tables.py --latex          # LaTeX rows, as used in the report
+  python evaluation/make_tables.py --latex          # LaTeX table rows
 
 Every number is read from results/<config>/<test>_n<concurrency>.json. A level whose
 result had failed requests is shown with a '!' and should not be quoted.

@@ -1,6 +1,6 @@
 # Results
 
-Raw output of every benchmark run quoted in the report. Each run is
+Raw output of every benchmark run quoted in [docs/design.md](../docs/design.md) and the README. Each run is
 `evaluation/vllm-bench.sh` (`vllm bench serve` 0.31.0, random dataset, input 6144 and
 output 512 or 1024 tokens, `--ignore-eos`, 10 × concurrency prompts per level) against one
 server configuration.
